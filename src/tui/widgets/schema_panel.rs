@@ -57,7 +57,7 @@ impl SchemaPanel {
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect) {
         let border_color = if self.focused { Color::Rgb(100, 149, 237) } else { Color::Rgb(80, 80, 80) };
-        let block = Block::default().title(" 📊 数据结构 ").borders(Borders::ALL)
+        let block = Block::default().title(" 📊 数据源 ").borders(Borders::ALL)
             .border_style(Style::default().fg(border_color)).border_type(ratatui::widgets::BorderType::Rounded);
 
         if self.schemas.is_empty() {
@@ -82,8 +82,9 @@ impl SchemaPanel {
                         _ => Color::Rgb(180, 180, 180),
                     };
                     items.push(ListItem::new(Line::from(vec![
-                        Span::raw("     "), Span::styled(&col.name, Style::default().fg(Color::Rgb(220, 220, 220))),
-                        Span::styled(format!(" : {}", col.data_type), Style::default().fg(tc)),
+                        Span::raw("  🔹 "),
+                        Span::styled(&col.name, Style::default().fg(Color::Rgb(220, 220, 220))),
+                        Span::styled(format!(":{}", col.data_type.to_lowercase()), Style::default().fg(tc)),
                     ])));
                 }
             }

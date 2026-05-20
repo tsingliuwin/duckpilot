@@ -189,6 +189,20 @@ impl App {
                 for warning in warnings {
                     self.chat_panel.add_message(MessageRole::System, warning);
                 }
+
+                // 重新加载并激活 config.yaml 中的视图
+                if let Ok(config) = ProjectConfig::load(&self.project_dir) {
+                    self.project_config = config;
+                }
+                let engine = self.engine.clone();
+                let views = self.project_config.views.clone();
+                tokio::spawn(async move {
+                    let db_lock = engine.lock().await;
+                    for view in views {
+                        let create_view_sql = format!("CREATE OR REPLACE VIEW \"{}\" AS {}", view.name, view.sql);
+                        let _ = db_lock.execute_query(&create_view_sql);
+                    }
+                });
             }
             AppEvent::ToolCallStarted { id: _, name, args } => {
                 let preview: String = args.chars().take(100).collect();
@@ -214,6 +228,22 @@ impl App {
                     MessageRole::Tool,
                     format!("{} {} 结果：\n{}", icon, name, preview),
                 );
+
+                // 如果是更新配置成功，重新加载 config.yaml 并重新激活视图
+                if name == "update_business_config" && !is_error {
+                    if let Ok(config) = ProjectConfig::load(&self.project_dir) {
+                        self.project_config = config;
+                        let engine = self.engine.clone();
+                        let views = self.project_config.views.clone();
+                        tokio::spawn(async move {
+                            let db_lock = engine.lock().await;
+                            for view in views {
+                                let create_view_sql = format!("CREATE OR REPLACE VIEW \"{}\" AS {}", view.name, view.sql);
+                                let _ = db_lock.execute_query(&create_view_sql);
+                            }
+                        });
+                    }
+                }
             }
             AppEvent::Resize(_, _) => {
                 // 通知 chat 面板视口大小变化，需要重建折行缓存
@@ -402,13 +432,14 @@ impl App {
 
         let llm = self.llm.clone();
         let engine = self.engine.clone();
+        let project_dir = self.project_dir.clone();
         let tx = self.event_sender.clone();
         let question = input;
         let registry = build_registry();
         let warnings = self.data_warnings.clone();
 
         tokio::spawn(async move {
-            run_agent_loop(question, llm, engine, registry, tx, warnings).await;
+            run_agent_loop(question, llm, engine, project_dir, registry, tx, warnings).await;
         });
     }
 

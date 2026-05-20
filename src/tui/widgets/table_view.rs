@@ -1,4 +1,5 @@
 use ratatui::{prelude::*, widgets::{Block, Borders, Row, Table, Cell, TableState}};
+use unicode_width::UnicodeWidthStr;
 use crate::tui::event::QueryResultData;
 
 /// 表格视图组件
@@ -6,13 +7,14 @@ use crate::tui::event::QueryResultData;
 pub struct TableView {
     pub data: Option<QueryResultData>,
     state: TableState,
+    pub focused: bool,
 }
 
 impl Default for TableView {
     fn default() -> Self {
         let mut state = TableState::default();
         state.select(Some(0));
-        Self { data: None, state }
+        Self { data: None, state, focused: false }
     }
 }
 
@@ -67,8 +69,13 @@ impl TableView {
     }
 
     pub fn render(&mut self, frame: &mut Frame, area: Rect) {
+        let border_color = if self.focused {
+            Color::Rgb(100, 149, 237)
+        } else {
+            Color::Rgb(80, 80, 80)
+        };
         let block = Block::default().title(" 📋 查询结果 ").borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Rgb(100, 149, 237)))
+            .border_style(Style::default().fg(border_color))
             .border_type(ratatui::widgets::BorderType::Rounded);
 
         let Some(data) = &self.data else {
@@ -92,14 +99,24 @@ impl TableView {
             .style(Style::default().bg(Color::Rgb(35, 35, 45)));
 
         let rows: Vec<Row> = data.rows.iter().enumerate().map(|(i, row)| {
-            let bg = if i == self.state.selected().unwrap_or(0) { Color::Rgb(40, 44, 52) }
-                else if i % 2 == 0 { Color::Rgb(28, 28, 35) }
+            let bg = if i % 2 == 0 { Color::Rgb(28, 28, 35) }
                 else { Color::Rgb(22, 22, 28) };
             let cells: Vec<Cell> = row.iter().map(|c| Cell::from(c.as_str())).collect();
             Row::new(cells).style(Style::default().bg(bg).fg(Color::Rgb(200, 200, 200)))
         }).collect();
 
-        let widths: Vec<Constraint> = data.columns.iter().map(|_| Constraint::Min(8)).collect();
+        // 动态计算列宽
+        let mut widths = Vec::new();
+        for (col_idx, col) in data.columns.iter().enumerate() {
+            let mut max_w = UnicodeWidthStr::width(col.as_str());
+            for row in &data.rows {
+                if let Some(cell) = row.get(col_idx) {
+                    max_w = max_w.max(UnicodeWidthStr::width(cell.as_str()));
+                }
+            }
+            let col_width = (max_w + 2).max(8).min(40);
+            widths.push(Constraint::Length(col_width as u16));
+        }
 
         let footer = format!(" {} 行 × {} 列 | 耗时 {}ms ", data.row_count, data.columns.len(), data.execution_time_ms);
         let table = Table::new(rows, &widths).header(header).block(

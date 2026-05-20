@@ -28,8 +28,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     let content_layout = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
-            Constraint::Percentage(25), // Schema 面板
-            Constraint::Percentage(75), // 主面板
+            Constraint::Length(35), // 固定 35 列宽度给 Schema 侧边栏，避免表名和列名被遮挡
+            Constraint::Min(40),    // 主面板动态伸缩填充剩余区域
         ])
         .split(main_layout[1]);
 
@@ -37,6 +37,10 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     app.schema_panel.focused = matches!(app.focus, FocusArea::Schema);
     app.schema_panel.render(frame, content_layout[0]);
     app.schema_panel_area = Some(content_layout[0]);
+
+    // 右侧面板聚焦状态设置
+    app.chat_panel.focused = matches!(app.focus, FocusArea::Chat);
+    app.table_view.focused = matches!(app.focus, FocusArea::Table);
 
     // 右侧面板（根据模式切换）
     match app.view_mode {

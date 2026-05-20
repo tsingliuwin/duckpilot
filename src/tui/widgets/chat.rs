@@ -92,6 +92,8 @@ pub struct ChatPanel {
     pub streaming_reasoning: String,
     pub is_streaming: bool,
     pub show_reasoning: bool,
+    /// 是否获得焦点
+    pub focused: bool,
 
     /// 文本选择状态
     selection: Selection,
@@ -120,6 +122,7 @@ impl Default for ChatPanel {
             streaming_reasoning: String::new(),
             is_streaming: false,
             show_reasoning: true,
+            focused: false,
             selection: Selection::default(),
         }
     }
@@ -550,10 +553,15 @@ impl ChatPanel {
 
     /// 渲染聊天面板
     pub fn render(&mut self, frame: &mut Frame, area: Rect) {
+        let border_color = if self.focused {
+            Color::Rgb(100, 149, 237)
+        } else {
+            Color::Rgb(80, 80, 80)
+        };
         let block = Block::default()
             .title(" 💬 对话 ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Rgb(100, 149, 237)))
+            .border_style(Style::default().fg(border_color))
             .border_type(ratatui::widgets::BorderType::Rounded);
 
         let inner = block.inner(area);
@@ -653,6 +661,26 @@ fn wrap_line_into(text: &str, max_width: usize, style: Style, out: &mut Vec<Line
         return;
     }
 
+    // 自动提取缩进前缀，保证折行行对齐
+    let prefix = if text.starts_with("    │ ") {
+        "    │ "
+    } else if text.starts_with("    ┌─ ") {
+        "    │ "
+    } else if text.starts_with("    └─ ") {
+        "    │ "
+    } else if text.starts_with("    ") {
+        "    "
+    } else {
+        ""
+    };
+
+    let prefix_width = UnicodeWidthStr::width(prefix);
+    if prefix_width >= max_width {
+        out.push(Line::from(Span::styled(text.to_string(), style)));
+        plain_out.push(text.to_string());
+        return;
+    }
+
     let mut current_line = String::new();
     let mut current_width: usize = 0;
 
@@ -662,15 +690,15 @@ fn wrap_line_into(text: &str, max_width: usize, style: Style, out: &mut Vec<Line
         if current_width + ch_width > max_width && !current_line.is_empty() {
             out.push(Line::from(Span::styled(current_line.clone(), style)));
             plain_out.push(current_line.clone());
-            current_line.clear();
-            current_width = 0;
+            current_line = prefix.to_string();
+            current_width = prefix_width;
         }
 
         current_line.push(ch);
         current_width += ch_width;
     }
 
-    if !current_line.is_empty() {
+    if !current_line.is_empty() && current_line != prefix {
         out.push(Line::from(Span::styled(current_line.clone(), style)));
         plain_out.push(current_line);
     }

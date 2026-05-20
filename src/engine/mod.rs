@@ -3,6 +3,35 @@ use duckdb::Connection;
 use std::path::Path;
 use crate::tui::event::{QueryResultData, TableSchema, ColumnInfo};
 
+/// 净化文件名以生成合法的 SQL 表名
+pub fn sanitize_table_name(name: &str) -> String {
+    let mut sanitized = String::new();
+    for c in name.chars() {
+        if c.is_alphanumeric() || c == '_' {
+            sanitized.push(c);
+        } else if c.is_whitespace() || c == '-' || c == '.' || c == ',' || c == '(' || c == ')' {
+            if !sanitized.ends_with('_') && !sanitized.is_empty() {
+                sanitized.push('_');
+            }
+        }
+    }
+    
+    let mut result = sanitized.trim_matches('_').to_string();
+    
+    // 如果首字符是数字，为了符合 SQL 标识符规范，在前面加一个 t_ 前缀
+    if let Some(first_char) = result.chars().next() {
+        if first_char.is_numeric() {
+            result = format!("t_{}", result);
+        }
+    }
+    
+    if result.is_empty() {
+        result = "table_data".to_string();
+    }
+    
+    result
+}
+
 pub struct DbEngine {
     conn: Connection,
 }
@@ -68,17 +97,18 @@ impl DbEngine {
         for entry in std::fs::read_dir(data_dir)? {
             let entry = entry?;
             let path = entry.path();
-            if let Some(table_name) = path.file_stem().and_then(|s| s.to_str()) {
+            if let Some(raw_name) = path.file_stem().and_then(|s| s.to_str()) {
                 if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
                     let ext = ext.to_lowercase();
                     let file_path = path.to_string_lossy();
+                    let table_name = format!("ods_{}", sanitize_table_name(raw_name));
 
                     let warning = match ext.as_str() {
-                        "csv" => self.load_csv_as_table(table_name, &file_path)?,
-                        "xlsx" | "xls" => self.load_xlsx_as_table(table_name, &file_path)?,
+                        "csv" => self.load_csv_as_table(&table_name, &file_path)?,
+                        "xlsx" | "xls" => self.load_xlsx_as_table(&table_name, &file_path)?,
                         "parquet" => {
                             let source_fn = format!("read_parquet('{}')", file_path);
-                            self.execute_create_with_source(table_name, &source_fn)?;
+                            self.execute_create_with_source(&table_name, &source_fn)?;
                             None
                         }
                         _ => continue,
@@ -89,7 +119,7 @@ impl DbEngine {
                     }
                     
                     // 获取 Schema
-                    let schema = self.get_table_schema(table_name, &file_path)?;
+                    let schema = self.get_table_schema(&table_name, &file_path)?;
                     schemas.push(schema);
                 }
             }
@@ -332,5 +362,21 @@ impl DbEngine {
         // 执行创建
         self.execute_create_with_source(table_name, &source_fn)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_table_name;
+
+    #[test]
+    fn test_sanitize_table_name() {
+        assert_eq!(sanitize_table_name("Sales 2026-Q1"), "Sales_2026_Q1");
+        assert_eq!(sanitize_table_name("123_data"), "t_123_data");
+        assert_eq!(sanitize_table_name("customer_info"), "customer_info");
+        assert_eq!(sanitize_table_name("-test-"), "test");
+        assert_eq!(sanitize_table_name("中文数据_sheet1"), "中文数据_sheet1");
+        assert_eq!(sanitize_table_name("  "), "table_data");
+        assert_eq!(sanitize_table_name("a(b)c-d.e"), "a_b_c_d_e");
     }
 }
